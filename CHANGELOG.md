@@ -2,6 +2,15 @@
 
 All notable changes to NNL Sensor Logger are documented in this file.
 
+## [0.3.0] - 2026-12-10
+
+- Added cellular and GPS logging with a dedicated CSV in Downloads.
+- Sensor and cellular loggers sync CSV data during capture, approximately once per second. Interrupted radio sessions retain a readable live CSV. Normal stops export the wide radio columns.
+- CSV files include a UTF-8 BOM for Korean names in Excel.
+- The logging rate defaults to 50 Hz, with a dropdown and custom rates up to 200 Hz.
+- Wi-Fi columns contain fresh per-AP observations from successful scan updates. Cached observations leave the corresponding cells empty.
+- Live plots scroll over a fixed ten-second window with labeled axes, a grid and fixed vertical scales. BLE and Wi-Fi plots show timestamped RSSI observations for the selected device or AP.
+
 ## [0.2.0] - 2026-09-19
 
 ### Added
@@ -29,5 +38,6 @@ All notable changes to NNL Sensor Logger are documented in this file.
 
 - Initial Android sensor, GPS, BLE/Arduino, Wi-Fi radio-map, and PDR experiments.
 
+[0.3.0]: https://github.com/GitBoseong/NNL_SensorLogger/releases/tag/v0.3.0
 [0.2.0]: https://github.com/GitBoseong/NNL_SensorLogger/releases/tag/v0.2.0
 [0.1.0]: https://github.com/GitBoseong/NNL_SensorLogger/tree/v0.1.0

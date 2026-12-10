@@ -12,9 +12,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,7 +37,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,9 +57,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -74,12 +67,9 @@ import com.example.nll_sensortotext.model.GnssOptions
 import com.example.nll_sensortotext.model.LoggingConfig
 import com.example.nll_sensortotext.model.LoggingState
 import com.example.nll_sensortotext.model.MAX_SAMPLING_RATE_HZ
-import com.example.nll_sensortotext.model.SensorReading
 import com.example.nll_sensortotext.monitoring.MonitoringStore
 import com.example.nll_sensortotext.ui.theme.NLL_SensorToTextTheme
 import kotlinx.coroutines.delay
-import kotlin.math.max
-import kotlin.math.min
 
 abstract class BaseLoggingActivity : ComponentActivity() {
     protected abstract val monitoringMode: Boolean
@@ -241,7 +231,7 @@ private fun LoggerScreen(
     KeepScreenOn(enabled = if (state.isRecording) state.keepScreenOn else keepScreenOn)
 
     if (state.isRecording) {
-        RecordingScreen(state, monitoringMode, allSensors, onStop)
+        RecordingScreen(state, monitoringMode, onStop)
     } else {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
@@ -405,7 +395,7 @@ private fun LoggerScreen(
 }
 
 @Composable
-private fun RecordingScreen(state: LoggingState, monitoringMode: Boolean, allSensors: List<Sensor>, onStop: () -> Unit) {
+private fun RecordingScreen(state: LoggingState, monitoringMode: Boolean, onStop: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) { delay(100); tick++ }
@@ -474,8 +464,8 @@ private fun RecordingScreen(state: LoggingState, monitoringMode: Boolean, allSen
         state.lastError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (monitoringMode) {
             Spacer(Modifier.height(12.dp))
-            ConfigCard("실시간 모니터", "그래프 표시는 CSV 생성과 독립적으로 동작한다.") {
-                MonitoringPanel(allSensors, state.enabledSensorTypes, tick)
+            ConfigCard("실시간 모니터") {
+                MonitoringPanel(state, tick)
             }
             Spacer(Modifier.height(12.dp))
             ConfigCard("입력 상태", "가장 최근에 수신된 데이터") { RadioAndGnssStatus(state) }
@@ -488,50 +478,6 @@ private fun RecordingScreen(state: LoggingState, monitoringMode: Boolean, allSen
             Text(if (state.loggingStarted) "중지하고 저장" else "취소")
         }
         Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun MonitoringPanel(allSensors: List<Sensor>, enabledTypes: Set<Int>, tick: Int) {
-    val candidates = defaultSensorTypes.filter { option -> option.type in enabledTypes && allSensors.any { it.type == option.type } }
-    var selectedType by remember { mutableIntStateOf(candidates.firstOrNull()?.type ?: Sensor.TYPE_ACCELEROMETER) }
-    val samples = remember(tick, selectedType) { MonitoringStore.samples(selectedType, 2_000) }
-    val latest = remember(tick, selectedType) { MonitoringStore.latest(selectedType) }
-    val observed = remember(tick, selectedType) { MonitoringStore.observedRate(selectedType) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        candidates.forEach { option ->
-            FilterChip(selected = selectedType == option.type, onClick = { selectedType = option.type }, label = { Text(option.name) })
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    Waveform(samples)
-    Text("현재 값: ${latest?.values?.joinToString(prefix = "[", postfix = "]") { "%.4f".format(it) } ?: "데이터 대기 중"}")
-    StatusLine("실측 콜백 주기", "%.2f Hz".format(observed))
-}
-
-@Composable
-private fun Waveform(samples: List<SensorReading>) {
-    val colors = listOf(Color(0xFFE53935), Color(0xFF1E88E5), Color(0xFF43A047), Color(0xFF8E24AA))
-    val background = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    Canvas(Modifier.fillMaxWidth().height(220.dp)) {
-        drawRect(background)
-        if (samples.size < 2) return@Canvas
-        val axes = min(4, samples.maxOf { it.values.size })
-        repeat(axes) { axis ->
-            val values = samples.mapNotNull { it.values.getOrNull(axis) }
-            if (values.size < 2) return@repeat
-            val low = values.minOrNull() ?: 0f
-            val high = values.maxOrNull() ?: 0f
-            val span = max(0.000001f, high - low)
-            for (index in 1 until values.size) {
-                val x1 = size.width * (index - 1) / (values.size - 1)
-                val x2 = size.width * index / (values.size - 1)
-                val y1 = size.height - size.height * (values[index - 1] - low) / span
-                val y2 = size.height - size.height * (values[index] - low) / span
-                drawLine(colors[axis], Offset(x1, y1), Offset(x2, y2), strokeWidth = 2f, cap = StrokeCap.Round)
-            }
-        }
     }
 }
 
@@ -552,8 +498,8 @@ private fun RadioAndGnssStatus(state: LoggingState) {
     }
     if (state.wifiEnabled) {
         SectionTitle("Wi-Fi 상태")
-        StatusLine("감지한 AP", state.wifiDetectedAps.toString())
-        StatusLine("스캔 기록 수", state.wifiRecordCount.toString())
+        StatusLine("최근 갱신된 AP 수", state.wifiDetectedAps.toString())
+        StatusLine("누적 AP 관측 수", state.wifiRecordCount.toString())
     }
 }
 
@@ -605,7 +551,7 @@ private fun SectionTitle(value: String) {
 }
 
 @Composable
-private fun StatusLine(label: String, value: String) {
+internal fun StatusLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(16.dp))

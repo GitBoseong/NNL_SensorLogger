@@ -8,7 +8,6 @@ import android.hardware.SensorManager
 import android.os.Handler
 import android.os.HandlerThread
 import com.example.nll_sensortotext.model.LoggingConfig
-import com.example.nll_sensortotext.model.SensorReading
 import com.example.nll_sensortotext.monitoring.MonitoringStore
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -43,10 +42,8 @@ class SensorLogger(
         val values = normalizeValues(event.sensor.type, event.values)
         latestData.updateSensor(event.sensor.type, values)
         onSensorReady(event.sensor.type)
-        if (config.monitoringEnabled) {
-            MonitoringStore.onSensor(
-                SensorReading(event.sensor.type, event.sensor.name, event.timestamp, values.toList())
-            )
+        if (MonitoringStore.collectWaveforms) {
+            MonitoringStore.onSensor(event.sensor.type, event.timestamp, values.toList())
         } else {
             MonitoringStore.onSensorTiming(event.sensor.type, event.timestamp)
         }

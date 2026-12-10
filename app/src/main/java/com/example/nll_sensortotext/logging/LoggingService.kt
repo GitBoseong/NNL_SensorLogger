@@ -105,7 +105,7 @@ class LoggingService : Service() {
             gnssReady = readiness.gnssReady,
             readinessStatus = readinessStatus(readiness)
         )
-        MonitoringStore.begin(initial)
+        MonitoringStore.begin(initial, requestedConfig.monitoringEnabled)
         startAsForeground(requestedConfig)
         acquireWakeLock()
 
@@ -153,12 +153,6 @@ class LoggingService : Service() {
                 if (!active) MonitoringStore.update { it.copy(bleEnabled = false) }
             }
         }
-        if (requestedConfig.wifiEnabled) {
-            wifiLogger = WifiLogger(this, data).also { logger ->
-                val active = runCatching { logger.start() }.getOrElse { reportFeatureError("Wi-Fi", it); false }
-                if (!active) MonitoringStore.update { it.copy(wifiEnabled = false) }
-            }
-        }
         handler.post(ticker)
         onReadinessChanged(tracker.snapshot())
     }
@@ -181,6 +175,12 @@ class LoggingService : Service() {
         val activeConfig = config ?: return
         val data = latestData ?: return
         val startedAt = System.currentTimeMillis()
+        if (activeConfig.wifiEnabled) {
+            wifiLogger = WifiLogger(this, data).also { logger ->
+                val active = runCatching { logger.start() }.getOrElse { reportFeatureError("Wi-Fi", it); false }
+                if (!active) MonitoringStore.update { it.copy(wifiEnabled = false) }
+            }
+        }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(startedAt))
         val fileName = "${stamp}_${SessionNames.sanitize(activeConfig.sessionName)}.csv"
         val writer = sensorCsvWriter(

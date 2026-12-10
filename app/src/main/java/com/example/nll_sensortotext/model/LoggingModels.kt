@@ -29,13 +29,6 @@ data class LoggingConfig(
     val monitoringEnabled: Boolean = false
 ) : Serializable
 
-data class SensorReading(
-    val type: Int,
-    val name: String,
-    val timestampNs: Long,
-    val values: List<Float>
-)
-
 data class GnssReading(
     val provider: String,
     val latitude: Double,
@@ -66,7 +59,8 @@ data class WifiReading(
     val channel: Int?,
     val frequencyMhz: Int,
     val bssid: String,
-    val rssi: Int
+    val rssi: Int,
+    val observedAtUs: Long
 ) {
     val columnName: String
         get() = buildString {

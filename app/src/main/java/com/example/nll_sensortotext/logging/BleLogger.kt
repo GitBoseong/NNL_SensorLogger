@@ -8,6 +8,7 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import com.example.nll_sensortotext.model.BleReading
 import com.example.nll_sensortotext.monitoring.MonitoringStore
+import com.example.nll_sensortotext.monitoring.RadioKind
 
 class BleLogger(
     context: Context,
@@ -52,6 +53,9 @@ class BleLogger(
             ?: runCatching { result.device.name }.getOrNull().orEmpty()
         if (!acceptsBleDeviceName(deviceName, tjOnly)) return
         val address = runCatching { result.device.address }.getOrDefault("")
+        if (MonitoringStore.collectWaveforms) {
+            MonitoringStore.onRadio(RadioKind.BLE, address, deviceName, result.timestampNanos, result.rssi)
+        }
         latestData.updateBle(
             BleReading(
                 name = deviceName,

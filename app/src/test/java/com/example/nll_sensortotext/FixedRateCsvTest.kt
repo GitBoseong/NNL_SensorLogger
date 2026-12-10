@@ -81,7 +81,8 @@ class FixedRateCsvTest {
             channel = 52,
             frequencyMhz = 5_260,
             bssid = "24:f2:7f:ff:5c:74",
-            rssi = -87
+            rssi = -87,
+            observedAtUs = 900_000L
         )
         latest.updateBle(ble)
         latest.updateWifiSnapshot(listOf(wifi))

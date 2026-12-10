@@ -13,7 +13,7 @@ class LatestDataStore {
     private val gnss = AtomicReference<GnssReading?>(null)
     private val radioLock = Any()
     private val pendingBle = ArrayDeque<Pair<String, Int>>()
-    private val pendingWifi = linkedMapOf<String, Int>()
+    private val pendingWifi = ArrayDeque<List<WifiReading>>()
     private var lastGnssEmissionMs: Long? = null
 
     fun updateSensor(type: Int, values: FloatArray) {
@@ -26,8 +26,7 @@ class LatestDataStore {
     }
 
     fun updateWifiSnapshot(readings: List<WifiReading>) = synchronized(radioLock) {
-        pendingWifi.clear()
-        readings.forEach { reading -> pendingWifi[reading.columnName] = reading.rssi }
+        if (readings.isNotEmpty()) pendingWifi.addLast(readings)
     }
 
     fun snapshot(timestampMs: Long, config: LoggingConfig): Map<String, Any?> {
@@ -65,8 +64,7 @@ class LatestDataStore {
                 pendingBle.removeFirstOrNull()?.let { (column, rssi) -> values[column] = rssi }
             }
             if (config.wifiEnabled) {
-                values.putAll(pendingWifi)
-                pendingWifi.clear()
+                pendingWifi.removeFirstOrNull()?.forEach { values[it.columnName] = it.rssi }
             }
         }
 

@@ -3,7 +3,7 @@
 [![Android CI](https://github.com/GitBoseong/NNL_SensorLogger/actions/workflows/android.yml/badge.svg)](https://github.com/GitBoseong/NNL_SensorLogger/actions/workflows/android.yml)
 [![Release](https://img.shields.io/github/v/release/GitBoseong/NNL_SensorLogger)](https://github.com/GitBoseong/NNL_SensorLogger/releases/latest)
 
-Current release: **v0.2.0**
+Current release: **v0.3.0**
 
 ## Overview
 
@@ -19,7 +19,7 @@ Runs the acquisition service and displays session status without rendering a gra
 
 ### Logging + Monitoring
 
-Uses the same acquisition service and CSV writer while displaying one selected sensor waveform, current callback values, observed callback rate, CSV rate, GNSS state, BLE state, and Wi-Fi state.
+Uses the same acquisition service and CSV writer while displaying a selected sensor waveform or RSSI observations for a selected BLE device or Wi-Fi AP, alongside session and input status.
 
 Monitoring does not register additional sensors and does not create another logging loop.
 
@@ -111,7 +111,7 @@ Wi-Fi logging defaults to OFF. Each access point discovered during the session r
 
 - `WIFI_<SSID>/<WiFi generation>/CH<channel>/<frequency>MHz/<BSSID>`
 
-Only RSSI is written inside the AP column. All APs returned by one scan are written into the same next CSV row; later rows stay empty until another scan result arrives. Repeated scan requests remain subject to Android scan throttling and location-state requirements.
+Wi-Fi acquisition starts when fixed-rate recording begins. The logger reads results only when Android reports a successful scan update. For each BSSID, it accepts observations from the recording period whose Android scan timestamp is newer than the last accepted one. An unchanged RSSI is recorded again when its observation timestamp advances. Each batch of fresh AP observations is written once to the next available CSV row. Other Wi-Fi cells stay empty. After a failed request or scan, the logger waits five seconds before retrying.
 
 ## CSV Format
 
@@ -171,7 +171,7 @@ STOP performs the following cleanup:
 
 ## Monitoring and Diagnostics
 
-The monitoring UI refreshes at approximately 10 FPS and reads bounded in-memory buffers sized from the requested sensor callback rate. It does not participate in CSV generation.
+The monitor shows a rolling ten-second window, refreshed approximately ten times per second. The horizontal axis is relative to the present, with the newest observations on the right. Each sensor uses a fixed vertical scale. Pressure is centered on the rounded first reading for the session with a span of ±5 hPa. BLE advertisements and fresh Wi-Fi observations appear as timestamped dots on a fixed −120 to 0 dBm scale. The device selector lists up to 256 recently observed addresses per radio.
 
 Debug builds emit rate diagnostics through the `NNL-Rate` Logcat tag:
 
@@ -223,7 +223,7 @@ No physical device has been verified in this repository revision. All listed mod
 - compileSdk 37
 - Android SDK Build Tools 37.0.0
 - Android Studio Quail 4 | 2026.1.4 Patch 1 or later
-- Android Gradle Plugin 9.4.1
+- Android Gradle Plugin 9.2.1
 - Gradle 9.7.1
 - AGP built-in Kotlin 2.2.10 with Compose Compiler plugin 2.2.10
 - JDK 17 toolchain / Java 17 bytecode target
@@ -269,7 +269,7 @@ These JVM tests validate the time-grid and CSV generation logic. They do not rep
 - A fixed CSV rate does not guarantee the same physical sensor ODR.
 - Slow sensor callbacks can cause repeated values in consecutive rows.
 - GNSS values are emitted at 1 Hz from the latest available fix; intervening fixed-rate rows remain empty.
-- BLE fields consume one queued `ScanResult` per fixed-rate row in arrival order. Wi-Fi fields represent the latest delivered scan snapshot.
+- BLE fields consume one queued `ScanResult` per fixed-rate row in arrival order. Wi-Fi fields contain newly observed RSSI values from at most one successful scan update per row.
 - Android and vendor power-management policies can interrupt background execution.
 - Wi-Fi scan frequency is controlled by Android throttling.
 - High rates and radio scanning increase power consumption and heat.

@@ -2,16 +2,19 @@ package com.example.nll_sensortotext.monitoring
 
 import com.example.nll_sensortotext.model.GnssReading
 import com.example.nll_sensortotext.model.LoggingState
-import com.example.nll_sensortotext.model.SensorReading
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 object MonitoringStore {
     private val lock = Any()
     private val stateLock = Any()
-    private var maxPointsPerSensor = 500
-    private val buffers = mutableMapOf<Int, ArrayDeque<SensorReading>>()
-    private val latest = mutableMapOf<Int, SensorReading>()
+    private var sessionMonitored = false
+    private var openPanels = 0
+    @Volatile internal var collectWaveforms = false
+        private set
+    private val sensors = mutableMapOf<Int, WaveformHistory>()
+    private class RadioTrace(var name: String, val history: WaveformHistory = WaveformHistory())
+    private val radios = RadioKind.entries.associateWith { linkedMapOf<String, RadioTrace>() }
     private val observedRates = mutableMapOf<Int, Double>()
     private val lastTimestamps = mutableMapOf<Int, Long>()
     private val intervalWindows = mutableMapOf<Int, ArrayDeque<Long>>()
@@ -19,16 +22,30 @@ object MonitoringStore {
     private val mutableState = MutableStateFlow(LoggingState())
     val state = mutableState.asStateFlow()
 
-    fun begin(state: LoggingState) {
+    fun begin(state: LoggingState, monitoringEnabled: Boolean) {
         synchronized(lock) {
-            maxPointsPerSensor = (maxOf(100, state.requestedRateHz) * 10).coerceAtMost(4_000)
-            buffers.clear()
-            latest.clear()
+            sessionMonitored = monitoringEnabled
+            collectWaveforms = sessionMonitored || openPanels > 0
+            sensors.clear()
+            radios.values.forEach { it.clear() }
             observedRates.clear()
             lastTimestamps.clear()
             intervalWindows.clear()
         }
         mutableState.value = state
+    }
+
+    internal fun openPanel(): AutoCloseable {
+        synchronized(lock) {
+            openPanels++
+            collectWaveforms = true
+        }
+        return AutoCloseable {
+            synchronized(lock) {
+                openPanels--
+                collectWaveforms = sessionMonitored || openPanels > 0
+            }
+        }
     }
 
     fun update(transform: (LoggingState) -> LoggingState) {
@@ -37,13 +54,10 @@ object MonitoringStore {
         }
     }
 
-    fun onSensor(reading: SensorReading) {
+    fun onSensor(type: Int, timestampNs: Long, values: List<Float>) {
         synchronized(lock) {
-            val buffer = buffers.getOrPut(reading.type) { ArrayDeque() }
-            buffer.addLast(reading)
-            while (buffer.size > maxPointsPerSensor) buffer.removeFirst()
-            latest[reading.type] = reading
-            updateRateLocked(reading.type, reading.timestampNs)
+            sensors.getOrPut(type) { WaveformHistory() }.add(PlotPoint(timestampNs, values))
+            updateRateLocked(type, timestampNs)
         }
     }
 
@@ -51,11 +65,29 @@ object MonitoringStore {
         synchronized(lock) { updateRateLocked(type, timestampNs) }
     }
 
-    fun latest(type: Int): SensorReading? = synchronized(lock) { latest[type] }
+    internal fun sensorFrame(type: Int, nowNs: Long): PlotFrame = synchronized(lock) {
+        sensors[type]?.frame(nowNs) ?: PlotFrame()
+    }
 
-    fun samples(type: Int, max: Int = 500): List<SensorReading> = synchronized(lock) {
-        val source = buffers[type] ?: return@synchronized emptyList()
-        source.toList().takeLast(max)
+    internal fun onRadio(kind: RadioKind, address: String, name: String, timestampNs: Long, rssi: Int) {
+        if (address.isBlank()) return
+        synchronized(lock) {
+            val devices = radios.getValue(kind)
+            // Keep the most recently observed devices when a route encounters many addresses.
+            val trace = devices.remove(address) ?: RadioTrace(name)
+            if (name.isNotBlank()) trace.name = name
+            trace.history.add(PlotPoint(timestampNs, listOf(rssi.toFloat())))
+            devices[address] = trace
+            if (devices.size > 256) devices.remove(devices.keys.first())
+        }
+    }
+
+    internal fun radioDevices(kind: RadioKind): List<RadioDevice> = synchronized(lock) {
+        radios.getValue(kind).map { (address, trace) -> RadioDevice(address, trace.name) }
+    }.sortedWith(compareBy({ it.name }, { it.address }))
+
+    internal fun radioFrame(kind: RadioKind, address: String?, nowNs: Long): PlotFrame = synchronized(lock) {
+        radios.getValue(kind)[address]?.history?.frame(nowNs) ?: PlotFrame()
     }
 
     fun observedRate(type: Int): Double = synchronized(lock) { observedRates[type] ?: 0.0 }
@@ -67,8 +99,10 @@ object MonitoringStore {
     fun finish(error: String? = null) {
         update { it.copy(isRecording = false, loggingStarted = false, lastError = error ?: it.lastError) }
         synchronized(lock) {
-            buffers.clear()
-            latest.clear()
+            sessionMonitored = false
+            collectWaveforms = openPanels > 0
+            sensors.clear()
+            radios.values.forEach { it.clear() }
             observedRates.clear()
             lastTimestamps.clear()
             intervalWindows.clear()

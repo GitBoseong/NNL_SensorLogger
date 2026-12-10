@@ -10,22 +10,41 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import com.example.nll_sensortotext.model.WifiReading
 import com.example.nll_sensortotext.monitoring.MonitoringStore
+import com.example.nll_sensortotext.monitoring.RadioKind
 
 class WifiLogger(private val context: Context, private val latestData: LatestDataStore) {
     private val manager = context.applicationContext.getSystemService(WifiManager::class.java)
     private val thread = HandlerThread("WifiScanRequests")
     private lateinit var handler: Handler
-    private var running = false
+    private lateinit var session: WifiScanSession
+    @Volatile private var running = false
     private var records = 0L
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (!running || intent?.action != WifiManager.SCAN_RESULTS_AVAILABLE_ACTION) return
-            recordResults()
-            handler.removeCallbacks(requestScan)
-            handler.postDelayed(requestScan, 1_000L)
+            val updated = intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false)
+            val readings = session.freshResults(updated, ::readResults)
+            if (readings.isNotEmpty()) {
+                latestData.updateWifiSnapshot(readings)
+                if (MonitoringStore.collectWaveforms) {
+                    for (ap in readings) {
+                        MonitoringStore.onRadio(RadioKind.WIFI, ap.bssid, ap.ssid, ap.observedAtUs * 1_000L, ap.rssi)
+                    }
+                }
+                records += readings.size
+                MonitoringStore.update {
+                    it.copy(
+                        wifiDetectedAps = readings.size,
+                        wifiRecordCount = records,
+                        latestWifiAtMs = System.currentTimeMillis()
+                    )
+                }
+            }
+            handler.post { scheduleNextRequest(updated) }
         }
     }
 
@@ -35,14 +54,20 @@ class WifiLogger(private val context: Context, private val latestData: LatestDat
         override fun run() {
             if (!running) return
             val accepted = runCatching { manager.startScan() }.getOrDefault(false)
-            if (!accepted) handler.postDelayed(this, 5_000L)
+            if (!accepted) scheduleNextRequest(false)
         }
+    }
+
+    private fun scheduleNextRequest(succeeded: Boolean) {
+        if (!running) return
+        val next = session.nextRequestAtMs(SystemClock.uptimeMillis(), succeeded)
+        handler.removeCallbacks(requestScan)
+        handler.postAtTime(requestScan, next)
     }
 
     fun start(): Boolean {
         if (!context.packageManager.hasSystemFeature("android.hardware.wifi")) return false
-        thread.start()
-        handler = Handler(thread.looper)
+        session = WifiScanSession(SystemClock.elapsedRealtimeNanos() / 1_000L)
         val filter = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -50,6 +75,8 @@ class WifiLogger(private val context: Context, private val latestData: LatestDat
             @Suppress("DEPRECATION")
             context.registerReceiver(receiver, filter)
         }
+        thread.start()
+        handler = Handler(thread.looper)
         running = true
         handler.post(requestScan)
         return true
@@ -65,12 +92,12 @@ class WifiLogger(private val context: Context, private val latestData: LatestDat
 
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
-    private fun recordResults() {
+    private fun readResults(): List<WifiReading> {
         val results = runCatching { manager.scanResults }.getOrElse {
             MonitoringStore.update { state -> state.copy(lastError = "Wi-Fi 스캔 결과를 가져올 수 없음") }
             emptyList()
         }
-        val readings = results.mapNotNull { result ->
+        return results.mapNotNull { result ->
             val bssid = result.BSSID.orEmpty()
             if (bssid.isBlank()) return@mapNotNull null
             WifiReading(
@@ -83,16 +110,8 @@ class WifiLogger(private val context: Context, private val latestData: LatestDat
                 channel = channelForFrequency(result.frequency),
                 frequencyMhz = result.frequency,
                 bssid = bssid,
-                rssi = result.level
-            )
-        }
-        latestData.updateWifiSnapshot(readings)
-        records += readings.size
-        MonitoringStore.update {
-            it.copy(
-                wifiDetectedAps = readings.map { reading -> reading.bssid }.toSet().size,
-                wifiRecordCount = records,
-                latestWifiAtMs = System.currentTimeMillis()
+                rssi = result.level,
+                observedAtUs = result.timestamp
             )
         }
     }
