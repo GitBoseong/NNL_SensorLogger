@@ -1,38 +1,37 @@
 package com.example.nll_sensortotext.storage
 
-object SparseRadioCodec {
-    fun encode(
-        values: Map<String, Any?>,
-        staticColumns: Set<String>,
-        radioColumns: LinkedHashMap<String, Int>
-    ): String = values.entries
-        .asSequence()
-        .filter { (key, value) -> key !in staticColumns && value != null }
-        .joinToString(";") { (key, value) ->
-            val id = radioColumns.getOrPut(key) { radioColumns.size }
-            "$id:$value"
-        }
+import org.json.JSONObject
 
-    fun expand(staticRow: String, encodedRadio: String, radioColumnCount: Int): String {
-        val radioValues = decode(encodedRadio)
-        return buildString(staticRow.length + radioColumnCount * 2) {
-            append(staticRow)
-            repeat(radioColumnCount) { id ->
-                append(',')
-                radioValues[id]?.let(::append)
-            }
+/** The last live CSV field carries complete device names even before the final wide header exists. */
+internal class SparseRadioCodec(private val schema: CsvSchema) {
+    private val fixedColumns = schema.columns.toHashSet()
+    private val radioColumns = linkedSetOf<String>()
+    val liveHeader = (schema.columns + "radio_rssi_json").joinToString(",")
+    val wideHeader get() = (schema.columns + radioColumns).joinToString(",") { CsvSchema.escape(it) }
+
+    fun liveRow(values: Map<String, Any?>): String {
+        var radio: JSONObject? = null
+        for ((key, value) in values) {
+            if (key in fixedColumns || value == null) continue
+            if (radio == null) radio = JSONObject()
+            radio.put(key, value)
+            radioColumns.add(key)
         }
+        return schema.row(values) + "," + CsvSchema.escape(radio?.toString().orEmpty())
     }
 
-    private fun decode(encoded: String): Map<Int, String> {
-        if (encoded.isEmpty()) return emptyMap()
-        return buildMap {
-            encoded.split(';').forEach { entry ->
-                val divider = entry.indexOf(':')
-                if (divider > 0) {
-                    val id = entry.substring(0, divider).toIntOrNull()
-                    if (id != null) put(id, entry.substring(divider + 1))
-                }
+    fun wideRow(line: String): String {
+        // The fixed fields produced by LatestDataStore contain only numbers or blanks.
+        // A populated JSON field is always CSV-quoted because its keys contain double quotes.
+        val start = line.indexOf('"')
+        val fixed = if (start < 0) line.dropLast(1) else line.substring(0, start - 1)
+        if (start < 0) return fixed + ",".repeat(radioColumns.size)
+        val radio = JSONObject(line.substring(start + 1, line.length - 1).replace("\"\"", "\""))
+        return buildString {
+            append(fixed)
+            for (column in radioColumns) {
+                append(',')
+                if (radio.has(column)) append(radio.getInt(column))
             }
         }
     }

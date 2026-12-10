@@ -2,6 +2,9 @@ package com.example.nll_sensortotext.model
 
 import java.io.Serializable
 
+const val DEFAULT_SAMPLING_RATE_HZ = 50
+const val MAX_SAMPLING_RATE_HZ = 200
+
 data class GnssOptions(
     val accuracy: Boolean = false,
     val speed: Boolean = false,
@@ -16,7 +19,7 @@ data class LoggingConfig(
     val sessionName: String = "측정",
     val enabledSensorTypes: Set<Int> = emptySet(),
     val otherSensorTypes: Set<Int> = emptySet(),
-    val samplingRateHz: Int = 50,
+    val samplingRateHz: Int = DEFAULT_SAMPLING_RATE_HZ,
     val gnssEnabled: Boolean = true,
     val gnssOptions: GnssOptions = GnssOptions(),
     val bleEnabled: Boolean = false,
@@ -87,7 +90,7 @@ data class LoggingState(
     val fileSizeBytes: Long = 0L,
     val fileName: String = "",
     val fileLocation: String = "",
-    val requestedRateHz: Int = 50,
+    val requestedRateHz: Int = DEFAULT_SAMPLING_RATE_HZ,
     val gnssEnabled: Boolean = false,
     val gnssStatus: String = "꺼짐",
     val bleEnabled: Boolean = false,

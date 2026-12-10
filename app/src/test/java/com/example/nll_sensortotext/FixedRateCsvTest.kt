@@ -16,10 +16,19 @@ import java.nio.file.Files
 class FixedRateCsvTest {
     @Test
     fun fiftyHertzGridHasExactTwentyMillisecondIntervals() {
-        val grid = FixedRateTimeGrid(1_789_816_059_280L, 50)
+        val grid = FixedRateTimeGrid(1_789_816_059_280L, LoggingConfig().samplingRateHz)
         val timestamps = (0L until 3_000L).map(grid::timestampMs)
         assertTrue(timestamps.zipWithNext().all { (a, b) -> b - a == 20L })
         assertEquals(1_789_816_059_280L + 59_980L, timestamps.last())
+    }
+
+    @Test
+    fun twoHundredHertzIsTheFastestCsvRate() {
+        for (rateHz in listOf(200, 201, 400)) {
+            val grid = FixedRateTimeGrid(1_000L, rateHz)
+            assertEquals(1_005L, grid.timestampMs(1))
+            assertEquals(2_000L, grid.timestampMs(200))
+        }
     }
 
     @Test

@@ -12,10 +12,10 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-class FixedRateLogger(
+internal class FixedRateLogger(
     private val config: LoggingConfig,
     private val latestData: LatestDataStore,
-    private val writer: CsvWriter
+    private val writer: CsvWriter<Map<String, Any?>>
 ) {
     private lateinit var grid: FixedRateTimeGrid
     private val sampleIndex = AtomicLong(0)
@@ -26,7 +26,7 @@ class FixedRateLogger(
     @SuppressLint("DiscouragedApi")
     fun start() {
         if (executor != null) return
-        val periodNs = 1_000_000_000L / config.samplingRateHz.coerceIn(1, 400)
+        val periodNs = 1_000_000_000L / config.samplingRateHz
         val firstTimestampMs = System.currentTimeMillis() + periodNs / 1_000_000L
         grid = FixedRateTimeGrid(firstTimestampMs, config.samplingRateHz)
         executor = Executors.newSingleThreadScheduledExecutor { task ->

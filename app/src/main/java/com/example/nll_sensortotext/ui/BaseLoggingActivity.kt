@@ -34,6 +34,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -53,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,9 +69,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.nll_sensortotext.logging.LoggingService
+import com.example.nll_sensortotext.model.DEFAULT_SAMPLING_RATE_HZ
 import com.example.nll_sensortotext.model.GnssOptions
 import com.example.nll_sensortotext.model.LoggingConfig
 import com.example.nll_sensortotext.model.LoggingState
+import com.example.nll_sensortotext.model.MAX_SAMPLING_RATE_HZ
 import com.example.nll_sensortotext.model.SensorReading
 import com.example.nll_sensortotext.monitoring.MonitoringStore
 import com.example.nll_sensortotext.ui.theme.NLL_SensorToTextTheme
@@ -216,9 +223,9 @@ private fun LoggerScreen(
     val availableTypes = remember(allSensors) { allSensors.map { it.type }.toSet() }
     var selectedDefaults by remember { mutableStateOf(defaultSensorTypes.map { it.type }.filter { it in availableTypes }.toSet()) }
     var selectedOthers by remember { mutableStateOf(emptySet<Int>()) }
-    var rate by remember { mutableIntStateOf(50) }
-    var customRateText by remember { mutableStateOf("80") }
-    var customRate by remember { mutableStateOf(false) }
+    var presetRate by rememberSaveable { mutableStateOf<Int?>(DEFAULT_SAMPLING_RATE_HZ) }
+    var customRateText by rememberSaveable { mutableStateOf("80") }
+    var rateMenuExpanded by remember { mutableStateOf(false) }
     var gnss by remember { mutableStateOf(context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS)) }
     var ble by remember { mutableStateOf(false) }
     var bleTjOnly by remember { mutableStateOf(false) }
@@ -229,7 +236,7 @@ private fun LoggerScreen(
     var otherDialog by remember { mutableStateOf(false) }
     val bleAvailable = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) }
     val wifiAvailable = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI) }
-    val actualRate = if (customRate) customRateText.toIntOrNull()?.coerceIn(1, 400) else rate
+    val actualRate = presetRate ?: customRateText.toIntOrNull()?.takeIf { it in 1..MAX_SAMPLING_RATE_HZ }
 
     KeepScreenOn(enabled = if (state.isRecording) state.keepScreenOn else keepScreenOn)
 
@@ -276,22 +283,45 @@ private fun LoggerScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            ConfigCard("CSV 기록 주기", "50 Hz는 20ms마다 한 행을 만든다.") {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(10, 25, 50, 100, 200).forEach { preset ->
-                        FilterChip(
-                            selected = !customRate && rate == preset,
-                            onClick = { rate = preset; customRate = false },
-                            label = { Text("$preset Hz") }
+            ConfigCard("CSV 기록 주기", "기본 50 Hz에서는 20ms마다 한 행을 기록한다.") {
+                ExposedDropdownMenuBox(
+                    expanded = rateMenuExpanded,
+                    onExpandedChange = { rateMenuExpanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = presetRate?.let { "$it Hz" } ?: "직접 입력",
+                        onValueChange = {},
+                        readOnly = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = rateMenuExpanded) },
+                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = rateMenuExpanded,
+                        onDismissRequest = { rateMenuExpanded = false }
+                    ) {
+                        listOf(10, 25, DEFAULT_SAMPLING_RATE_HZ, 100, MAX_SAMPLING_RATE_HZ).forEach { preset ->
+                            DropdownMenuItem(
+                                text = { Text("$preset Hz") },
+                                onClick = {
+                                    presetRate = preset
+                                    rateMenuExpanded = false
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("직접 입력") },
+                            onClick = {
+                                presetRate = null
+                                rateMenuExpanded = false
+                            }
                         )
                     }
-                    FilterChip(selected = customRate, onClick = { customRate = true }, label = { Text("직접 입력") })
                 }
-                if (customRate) {
+                if (presetRate == null) {
                     OutlinedTextField(
                         value = customRateText,
                         onValueChange = { customRateText = it.filter(Char::isDigit) },
-                        label = { Text("사용자 지정 주기 · 1~400 Hz") },
+                        label = { Text("사용자 지정 주기 · 1~$MAX_SAMPLING_RATE_HZ Hz") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         isError = actualRate == null

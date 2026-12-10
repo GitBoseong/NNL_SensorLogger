@@ -25,7 +25,7 @@ Monitoring does not register additional sensors and does not create another logg
 
 ## Fixed-Rate Logging
 
-The default CSV rate is 50 Hz. At 50 Hz, the logger creates one row every 20 ms. Presets are 10, 25, 50, 100, and 200 Hz, with a custom range from 1 through 400 Hz.
+The logging rate defaults to 50 Hz (one CSV row every 20 ms). In either logging mode, use the dropdown to select 10, 25, 50, 100, or 200 Hz, or enter a custom whole-number rate from 1 through 200 Hz. At 200 Hz, CSV timestamps are 5 ms apart.
 
 Sensor callbacks and CSV generation are separate:
 
@@ -42,7 +42,7 @@ Monotonic fixed-rate scheduler
 Buffered asynchronous CSV writer
 ```
 
-The selected CSV rate does not mean that the physical sensor callback rate is identical. Sensors are requested at the higher of 100 Hz or the selected CSV rate, capped at 400 Hz. Hardware and Android can deliver a lower actual callback rate. When no newer callback is available, consecutive CSV rows contain the same latest value.
+The app requests sensor callbacks at the selected CSV rate. The actual callback rate depends on the sensor and Android. When no newer callback is available, consecutive CSV rows contain the same latest value.
 
 The fixed-rate scheduler uses a monotonic clock. CSV timestamps use a sample-index grid:
 
@@ -115,7 +115,7 @@ Only RSSI is written inside the AP column. All APs returned by one scan are writ
 
 ## CSV Format
 
-Each normally stopped session creates one finalized file in the public Downloads collection:
+A sensor session starts writing to public Downloads once the selected sensors and location are ready. The normal final filename is:
 
 ```text
 Downloads/YYYYMMDD_HHMMSS_SessionName.csv
@@ -123,7 +123,11 @@ Downloads/YYYYMMDD_HHMMSS_SessionName.csv
 
 Android 10 and later use `MediaStore`. Android 7 through Android 9 use the public Downloads directory with legacy write permission.
 
-Because new BLE and Wi-Fi columns can appear anywhere along a route, recording first writes a sparse temporary file in app cache. STOP finalizes the complete wide header and streams the converted CSV into Downloads without retaining the session in memory. Force stop or process termination before finalization can leave no completed Downloads file.
+Both sensor and cellular loggers publish the header at the start of recording, sync the first row, then flush and sync new rows approximately once per second and again on STOP. Every CSV starts with a UTF-8 BOM so Excel can recognize Korean text. A forced stop leaves the last synchronized rows readable in Downloads. Rows still in the queue or in an unfinished write can be lost.
+
+Sensor-only sessions append directly to the final CSV. With BLE or Wi-Fi enabled, the recording is visible as `YYYYMMDD_HHMMSS_SessionName_live.csv`. Its `radio_rssi_json` column maps the full device identifiers to RSSI for each timestamp. On STOP the app streams the live CSV into a separate wide CSV with one column per discovered device. It removes the live CSV only after successfully publishing the wide file. An interruption during this conversion leaves the live CSV available.
+
+Cellular Logging appends each cell observation to `cellular_log_TIMESTAMP.csv` throughout the session. The timestamp in this filename is the start time in epoch milliseconds.
 
 The default header is:
 
@@ -161,7 +165,7 @@ STOP performs the following cleanup:
 1. Stop the fixed-rate row producer.
 2. Unregister sensor and GNSS callbacks.
 3. Stop BLE and Wi-Fi scanning.
-4. Finalize the discovered radio columns and write the wide CSV to Downloads.
+4. Drain the write queue and sync the final rows. For a radio session, publish the wide CSV to Downloads.
 5. Clear monitoring buffers.
 6. Release the wake lock and foreground notification.
 

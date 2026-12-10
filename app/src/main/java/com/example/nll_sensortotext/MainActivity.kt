@@ -43,7 +43,8 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
                     ModeSelector(
                         openLogging = { startActivity(Intent(this, LoggingActivity::class.java)) },
-                        openMonitoring = { startActivity(Intent(this, MonitoringActivity::class.java)) }
+                        openMonitoring = { startActivity(Intent(this, MonitoringActivity::class.java)) },
+                        openCellularLogging = { startActivity(Intent(this, CellularLoggingActivity::class.java)) }
                     )
                 }
             }
@@ -52,7 +53,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ModeSelector(openLogging: () -> Unit, openMonitoring: () -> Unit) {
+private fun ModeSelector(
+    openLogging: () -> Unit,
+    openMonitoring: () -> Unit,
+    openCellularLogging: () -> Unit
+) {
     val state by MonitoringStore.state.collectAsState()
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
@@ -66,10 +71,12 @@ private fun ModeSelector(openLogging: () -> Unit, openMonitoring: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(30.dp))
-        ModeCard("PDR + RF 데이터 로거", "센서·GPS·BLE·Wi-Fi RSSI 수집", true, openLogging)
+        Spacer(Modifier.height(24.dp))
+        ModeCard("📱 PDR + RF 데이터 로거", "센서 · GPS · BLE · Wi-Fi RSSI 수집", true, openLogging)
         Spacer(Modifier.height(12.dp))
-        ModeCard("로깅 + 실시간 확인", "동일한 CSV와 센서 파형을 함께 확인", false, openMonitoring)
+        ModeCard("📊 로깅 + 실시간 확인", "동일한 CSV와 센서 파형을 함께 확인", false, openMonitoring)
+        Spacer(Modifier.height(12.dp))
+        ModeCard("📡 Cellular Logging", "기지국 (Cell Info) + GPS 데이터 수집", false, openCellularLogging)
         if (state.isRecording) {
             Spacer(Modifier.height(24.dp))
             Card(

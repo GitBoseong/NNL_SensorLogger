@@ -16,9 +16,10 @@ import androidx.core.app.NotificationCompat
 import com.example.nll_sensortotext.MainActivity
 import com.example.nll_sensortotext.R
 import com.example.nll_sensortotext.model.LoggingConfig
+import com.example.nll_sensortotext.model.MAX_SAMPLING_RATE_HZ
 import com.example.nll_sensortotext.model.LoggingState
 import com.example.nll_sensortotext.monitoring.MonitoringStore
-import com.example.nll_sensortotext.storage.CsvSchema
+import com.example.nll_sensortotext.storage.sensorCsvWriter
 import com.example.nll_sensortotext.storage.CsvWriter
 import com.example.nll_sensortotext.storage.SessionNames
 import java.text.SimpleDateFormat
@@ -37,7 +38,8 @@ class LoggingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var config: LoggingConfig? = null
     private var latestData: LatestDataStore? = null
-    private var csvWriter: CsvWriter? = null
+    private var csvWriter: CsvWriter<Map<String, Any?>>? = null
+    private var stopReason: String? = null
     private var fixedRateLogger: FixedRateLogger? = null
     private var sensorLogger: SensorLogger? = null
     private var gnssLogger: GnssLogger? = null
@@ -74,8 +76,10 @@ class LoggingService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun startSession(requestedConfig: LoggingConfig) {
+    private fun startSession(input: LoggingConfig) {
+        val requestedConfig = input.copy(samplingRateHz = input.samplingRateHz.coerceIn(1, MAX_SAMPLING_RATE_HZ))
         stopping = false
+        stopReason = null
         config = requestedConfig
         val preparingAt = System.currentTimeMillis()
         val tracker = SourceReadinessTracker(
@@ -179,14 +183,18 @@ class LoggingService : Service() {
         val startedAt = System.currentTimeMillis()
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(startedAt))
         val fileName = "${stamp}_${SessionNames.sanitize(activeConfig.sessionName)}.csv"
-        val writer = CsvWriter(
+        val writer = sensorCsvWriter(
             context = this,
             fileName = fileName,
-            schema = CsvSchema(activeConfig),
+            config = activeConfig,
             onProgress = { count, size -> MonitoringStore.update { it.copy(recordCount = count, fileSizeBytes = size) } },
-            onError = { message ->
-                MonitoringStore.update { it.copy(lastError = "CSV: $message") }
-                handler.post { stopSession("CSV: $message") }
+            onFinished = { result ->
+                handler.post {
+                    csvWriter = null
+                    val failure = result.exceptionOrNull()
+                    if (!stopping) stopSession("CSV 저장 오류 · ${failure?.message}")
+                    else finishSession(result.getOrNull(), failure?.let { "CSV 저장 오류 · ${it.message}" } ?: stopReason)
+                }
             }
         )
         csvWriter = writer
@@ -195,8 +203,8 @@ class LoggingService : Service() {
             it.copy(
                 loggingStarted = true,
                 startedAtMs = startedAt,
-                fileName = fileName,
-                fileLocation = "Downloads/$fileName",
+                fileName = writer.fileName,
+                fileLocation = "Downloads/${writer.fileName}",
                 readinessStatus = "선택한 모든 입력 준비 완료"
             )
         }
@@ -207,13 +215,18 @@ class LoggingService : Service() {
     private fun stopSession(error: String? = null) {
         if (stopping) return
         stopping = true
+        stopReason = error
         handler.removeCallbacks(ticker)
         runCatching { fixedRateLogger?.stop() }
         runCatching { sensorLogger?.stop() }
         runCatching { gnssLogger?.stop() }
         runCatching { bleLogger?.stop() }
         runCatching { wifiLogger?.stop() }
-        runCatching { csvWriter?.close() }
+        val writer = csvWriter
+        if (writer != null) writer.close() else finishSession(null, error)
+    }
+
+    private fun finishSession(fileName: String?, error: String?) {
         releaseWakeLock()
         sensorLogger = null
         fixedRateLogger = null
@@ -226,6 +239,13 @@ class LoggingService : Service() {
         config = null
         MonitoringStore.finish(error)
         stopForeground(STOP_FOREGROUND_REMOVE)
+
+        if (error != null) Toast.makeText(applicationContext, error, Toast.LENGTH_LONG).show()
+        else if (fileName != null) {
+            MonitoringStore.update { it.copy(fileName = fileName, fileLocation = "Downloads/$fileName") }
+            Toast.makeText(applicationContext, "저장 완료 · Download/$fileName", Toast.LENGTH_LONG).show()
+        }
+
         stopSelf()
     }
 

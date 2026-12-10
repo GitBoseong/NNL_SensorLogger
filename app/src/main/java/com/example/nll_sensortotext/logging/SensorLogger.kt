@@ -26,9 +26,7 @@ class SensorLogger(
     fun start(): Set<Int> {
         thread.start()
         handler = Handler(thread.looper)
-        // The callback target stays ahead of the CSV grid without requesting FASTEST unconditionally.
-        val callbackRateHz = max(100, config.samplingRateHz).coerceAtMost(400)
-        val periodUs = (1_000_000L / callbackRateHz).toInt()
+        val periodUs = 1_000_000 / config.samplingRateHz
         return config.enabledSensorTypes.mapNotNullTo(linkedSetOf()) { type ->
             manager.getDefaultSensor(type)?.let { sensor ->
                 type.takeIf { manager.registerListener(this, sensor, periodUs, 0, handler) }

@@ -34,19 +34,13 @@ class StorageFormatTest {
     }
 
     @Test
-    fun sparseRadioRowsExpandToWideRssiColumns() {
-        val radioColumns = linkedMapOf<String, Int>()
-        val encoded = SparseRadioCodec.encode(
-            values = linkedMapOf(
-                "absolute_timestamp_ms" to 1_000L,
-                "BLE_Beacon/AA:BB" to -61,
-                "WIFI_Lab/WiFi6/CH36/5180MHz/11:22" to -74
-            ),
-            staticColumns = setOf("absolute_timestamp_ms"),
-            radioColumns = radioColumns
-        )
-        assertEquals(listOf("BLE_Beacon/AA:BB", "WIFI_Lab/WiFi6/CH36/5180MHz/11:22"), radioColumns.keys.toList())
-        assertEquals("1000,-61,-74", SparseRadioCodec.expand("1000", encoded, radioColumns.size))
-        assertEquals("1020,,", SparseRadioCodec.expand("1020", "", radioColumns.size))
+    fun liveRowsKeepFixedColumnsWhenRadioHasNoObservations() {
+        val schema = CsvSchema(LoggingConfig())
+        val codec = SparseRadioCodec(schema)
+        val values = mapOf("absolute_timestamp_ms" to 1_000L)
+        val liveRow = codec.liveRow(values)
+        assertEquals(schema.row(values) + ",", liveRow)
+        assertEquals(schema.row(values), codec.wideRow(liveRow))
+        assertEquals(schema.columns.joinToString(","), codec.wideHeader)
     }
 }
